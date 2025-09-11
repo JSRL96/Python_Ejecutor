@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ejecutor Python (Flask)</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 24px; }
+      h1 { margin-top: 0; }
+      .files { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 16px 0; }
+      .card { border: 1px solid #8884; border-radius: 8px; padding: 12px; }
+      button { padding: 6px 10px; cursor: pointer; }
+      pre { white-space: pre-wrap; background: #0000000b; border: 1px solid #8884; padding: 12px; border-radius: 8px; max-height: 60vh; overflow: auto; }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .muted { opacity: 0.75; }
+    </style>
+  </head>
+  <body>
+    <h1>Ejecutor de scripts Python</h1>
+    <p>
+      Coloca tus scripts en <code>Python/</code> (por ejemplo <code>mi_clase.py</code>).<br/>
+      Se listarán aquí automáticamente y podrás ejecutarlos desde el navegador.
+    </p>
+
+    <div id="files" class="files"></div>
+
+    <h2>Salida</h2>
+    <div id="meta" class="muted"></div>
+    <pre id="output">Elige un archivo y pulsa "Ejecutar".</pre>
+
+    <script>
+      const filesEl = document.getElementById('files');
+      const outputEl = document.getElementById('output');
+      const metaEl = document.getElementById('meta');
+
+      async function loadFiles() {
+        filesEl.innerHTML = '<div class="muted">Cargando archivos...</div>';
+        try {
+          const res = await fetch('/api/files');
+          const data = await res.json();
+          const files = (data.files || []);
+          if (!files.length) {
+            filesEl.innerHTML = '<div class="muted">No hay .py en la carpeta <code>Python/</code>. Crea uno para empezar.</div>';
+            return;
+          }
+          filesEl.innerHTML = files.map(name => `
+            <div class="card">
+              <div><strong>${name}</strong></div>
+              <div class="muted">Python/${name}</div>
+              <div style="margin-top:8px">
+                <button onclick="runFile('${name}')">Ejecutar</button>
+              </div>
+            </div>
+          `).join('');
+        } catch (e) {
+          filesEl.innerHTML = `<div class="muted">Error cargando archivos: ${e}</div>`;
+        }
+      }
+
+      async function runFile(name) {
+        outputEl.textContent = 'Ejecutando ' + name + '...';
+        metaEl.textContent = '';
+        try {
+          const res = await fetch('/api/run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: name })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            outputEl.textContent = (data && data.error) ? ('Error: ' + data.error) : 'Error desconocido';
+            return;
+          }
+          const stdout = data.stdout || '';
+          const stderr = data.stderr || '';
+          const rc = data.returncode;
+          const timedOut = !!data.timeout;
+          let meta = [];
+          if (timedOut) meta.push('Tiempo excedido');
+          if (rc !== null && rc !== undefined) meta.push('Código de salida: ' + rc);
+          if (meta.length) metaEl.textContent = meta.join(' · ');
+          else metaEl.textContent = '';
+          outputEl.textContent = (stdout || '') + (stderr ? ('\n[stderr]\n' + stderr) : '');
+        } catch (e) {
+          outputEl.textContent = 'Error de red: ' + e;
+        }
+      }
+
+      window.addEventListener('DOMContentLoaded', loadFiles);
+    </script>
+  </body>
+  </html>
+
